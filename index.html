@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BIRDDEX</title>
+<meta name="theme-color" content="#e8102f">
+<link rel="icon" href="favicon.png" type="image/png">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="marquee"><div>&#9733; GOTTA SPOT 'EM ALL &#9733; SCROLL RIGHT &rarr; &#9733; CLICK A SLOT TO SEE THE BIRD &#9733; DOUBLE-CLICK A PHOTO TO ENLARGE &#9733;</div></div>
+  <div id="iucnc" title="Birds per IUCN status"></div>
+  <div class="counters"><span id="count"></span><span id="photos"></span><button id="logout">ADMIN &middot; LOG OUT</button></div>
+</header>
+<div id="bar"><div id="sw"><input id="q" type="search" placeholder="SEARCH BIRDS..." autocomplete="off" spellcheck="false"><div id="res"></div></div><nav id="nav"><button id="tipsbtn" title="Photography and bird watching tips">&#9733; TIPS</button></nav></div>
+<main id="gallery"></main>
+<div id="info">
+  <div id="panel">
+    <div id="prev"></div>
+    <div id="txt"></div>
+    <div id="iucn"></div>
+    <div id="btns"><button id="pb">&#9664;</button><button id="nb">&#9654;</button><button id="add">ADD PHOTO</button><button id="rm">RESET PHOTO</button><button id="setup">GITHUB SETUP</button></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="data.js"></script>
+<script src="tips.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
