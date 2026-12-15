@@ -139,27 +139,45 @@ document.getElementById("logout").onclick = () => { setRole("visitor"); toast("L
 const toastEl = document.getElementById("toast"); let toastT;
 function toast(m) { toastEl.textContent = m; toastEl.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("on"), 7000); }
 const ls = k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
-const cfg = () => ls("bd_repo") && ls("bd_token") ? { r: ls("bd_repo"), t: ls("bd_token"), b: ls("bd_branch") || "main" } : null;
+const guessRepo = () => { const m = location.hostname.match(/^([^.]+)\.github\.io$/i); if (!m) return ""; const seg = location.pathname.split("/")[1]; return m[1] + "/" + (seg && !/\.html?$/i.test(seg) ? seg : m[1] + ".github.io"); };
+const cfg = () => { const t = ls("bd_token"), r = ls("bd_repo") || guessRepo(); return t && r ? { r, t, b: ls("bd_branch") } : null; };
+const ghErr = (st, j) => new Error(st === 401 ? "TOKEN WRONG OR EXPIRED" : st === 403 || st === 404 ? "REPO NAME OR TOKEN PERMISSION WRONG (needs Contents: read and write)" : (j && j.message) || "GITHUB ERROR " + st);
+const ghH = t => ({ Authorization: "Bearer " + t, Accept: "application/vnd.github+json" });
 const shrink = f => new Promise((res, rej) => {            // resize to max 1200px wide, save as jpg
   const u = URL.createObjectURL(f), im = new Image();
   im.onload = () => { const k = Math.min(1, 1200 / im.width), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); c.toBlob(b => b ? res(b) : rej(new Error("could not convert image")), "image/jpeg", .85); };
   im.onerror = () => rej(new Error("not an image")); im.src = u;
 });
 const b64 = blob => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(",")[1]); fr.readAsDataURL(blob); });
-async function publish(s, f) {                               // commits images/<slug>.jpg to your GitHub repo
-  const c = cfg(); toast("UPLOADING...");
-  try {
-    const url = "https://api.github.com/repos/" + c.r + "/contents/images/" + slug(s.dataset.name) + ".jpg";
-    const H = { Authorization: "Bearer " + c.t, Accept: "application/vnd.github+json" };
-    const content = await b64(await shrink(f));
-    const g = await fetch(url + "?ref=" + encodeURIComponent(c.b), { headers: H });
+async function ghPut(c, path, content, msg) {                 // create or replace one file in the repo (retries if GitHub says it changed)
+  const url = "https://api.github.com/repos/" + c.r + "/contents/" + path, H = ghH(c.t);
+  for (let i = 0; i < 3; i++) {
+    const g = await fetch(url + "?ref=" + encodeURIComponent(c.b) + "&t=" + Date.now(), { headers: H });
     const sha = g.ok ? (await g.json()).sha : undefined;
-    const p = await fetch(url, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, H), body: JSON.stringify({ message: "Photo: " + s.dataset.name, content, branch: c.b, sha }) });
-    if (!p.ok) throw new Error((await p.json()).message || p.status);
-    await delPhoto(s.dataset.name);
-    toast("PUBLISHED! IT GOES LIVE FOR EVERYONE IN ABOUT A MINUTE.");
-  } catch (e) { savePhoto(s.dataset.name, f); toast("UPLOAD FAILED: " + e.message + " (kept in this browser only)"); }
+    const p = await fetch(url, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, H), body: JSON.stringify({ message: msg, content, branch: c.b, sha }) });
+    if (p.ok) return p.json();
+    if (p.status !== 409 && p.status !== 422) throw ghErr(p.status, await p.json().catch(() => ({})));
+  }
+  throw new Error("GITHUB BUSY - TRY AGAIN");
 }
+async function setManifest(c, slugs) {                          // images/manifest.json tells visitors which birds have photos (and busts old caches)
+  const url = "https://api.github.com/repos/" + c.r + "/contents/images/manifest.json?ref=" + encodeURIComponent(c.b) + "&t=" + Date.now();
+  let m = {}; try { const g = await fetch(url, { headers: ghH(c.t) }); if (g.ok) m = JSON.parse(atob((await g.json()).content.replace(/\s/g, ""))); } catch (e) {}
+  slugs.forEach(s => { m[s] = Date.now(); });
+  await ghPut(c, "images/manifest.json", btoa(JSON.stringify(m)), "Update photo list");
+}
+let pubQ = Promise.resolve();
+const publishList = list => (pubQ = pubQ.then(async () => {   // list = [[slot, file], ...]; one at a time
+  const c = cfg(), done = [], bad = [];
+  try { if (!c.b) { const g = await fetch("https://api.github.com/repos/" + c.r, { headers: ghH(c.t) }); if (!g.ok) throw ghErr(g.status, await g.json().catch(() => ({}))); c.b = (await g.json()).default_branch; localStorage.setItem("bd_branch", c.b); } } catch (e) { list.forEach(([s, f]) => savePhoto(s.dataset.name, f)); toast("UPLOAD FAILED: " + e.message); return; }
+  for (let i = 0; i < list.length; i++) {
+    const [s, f] = list[i]; toast("UPLOADING " + (i + 1) + " OF " + list.length + "...");
+    try { await ghPut(c, "images/" + slug(s.dataset.name) + ".jpg", await b64(await shrink(f)), "Photo: " + s.dataset.name); done.push(s); await delPhoto(s.dataset.name); }
+    catch (e) { bad.push(s.dataset.name + " (" + e.message + ")"); savePhoto(s.dataset.name, f); if (/TOKEN|REPO/.test(e.message)) break; }
+  }
+  if (done.length) { try { await setManifest(c, done.map(s => slug(s.dataset.name))); } catch (e) {} }
+  toast(done.length ? "PUBLISHED " + done.length + "! LIVE FOR EVERYONE IN ABOUT A MINUTE." + (bad.length ? " FAILED: " + bad.join(", ") : "") : "UPLOAD FAILED: " + bad[0]);
+}));
 const EXTS = ["jpg", "jpeg", "png", "webp"];       // image types tried, in order
 
 // ---- wallpaper themes: bg/m = wall + motif colors, light/dark = bevel, b1/b2 = banner gradient ----
@@ -238,6 +256,7 @@ function showInfo() {
   if (s.dataset.src) { const im = new Image(); im.src = s.dataset.src; prev.appendChild(im); } else prev.textContent = "NO PHOTO";
 }
 function select(slot) {
+  if (navigator.vibrate) navigator.vibrate(8);
   if (selected) selected.classList.remove("sel");
   selected = slot; slot.classList.add("sel"); showInfo();
 }
@@ -264,20 +283,46 @@ const dbDo = (mode, fn) => db().then(d => new Promise((res, rej) => { const t = 
 const savePhoto = (n, blob) => dbDo("readwrite", s => s.put(blob, slug(n))).catch(() => {});
 const getPhoto = n => dbDo("readonly", s => s.get(slug(n))).catch(() => null);
 const delPhoto = n => dbDo("readwrite", s => s.delete(slug(n))).catch(() => {});
-function loadSlot(slot, name) { getPhoto(name).then(b => b ? setImage(slot, URL.createObjectURL(b)) : autoLoad(slot, name)); }
+const manP = fetch("images/manifest.json?t=" + Math.floor(Date.now() / 20000), { cache: "no-store" }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+function loadSlot(slot, name) {
+  Promise.all([getPhoto(name), manP]).then(([b, m]) => {
+    if (b) return setImage(slot, URL.createObjectURL(b));
+    const v = m[slug(name)]; if (!v) return autoLoad(slot, name);
+    const src = "images/" + slug(name) + ".jpg?v=" + v, im = new Image(); im.onload = () => setImage(slot, src); im.onerror = () => autoLoad(slot, name); im.src = src;
+  });
+}
 picker.onchange = () => {
   const f = picker.files[0]; picker.value = "";
   if (!f || !selected) return;
   const s = selected; setImage(s, URL.createObjectURL(f));
-  if (!cfg()) { savePhoto(s.dataset.name, f); toast("SAVED IN THIS BROWSER ONLY. PRESS GITHUB SETUP TO PUBLISH FOR EVERYONE."); return; }
-  publish(s, f);
+  if (!cfg()) { savePhoto(s.dataset.name, f); toast("SAVED IN THIS BROWSER ONLY. PRESS GITHUB SETUP SO EVERYONE CAN SEE IT."); return; }
+  publishList([[s, f]]);
 };
+const many = document.createElement("input"); many.type = "file"; many.accept = "image/*"; many.multiple = true;
+many.onchange = () => {                                            // pick many photos named like the birds, e.g. asian-emerald-dove.jpg
+  const files = [...many.files]; many.value = ""; const list = [], skip = [];
+  files.forEach(f => { const s = all.find(x => slug(x.dataset.name) === slug(f.name.replace(/\.[^.]+$/, ""))); if (s) { list.push([s, f]); setImage(s, URL.createObjectURL(f)); } else skip.push(f.name); });
+  if (!list.length) return toast("NO FILE NAME MATCHES A BIRD. NAME THEM LIKE asian-emerald-dove.jpg");
+  if (!cfg()) { list.forEach(([s, f]) => savePhoto(s.dataset.name, f)); return toast("SAVED IN THIS BROWSER ONLY. PRESS GITHUB SETUP FIRST."); }
+  if (skip.length) toast("SKIPPED (NO MATCH): " + skip.slice(0, 4).join(", ")); publishList(list);
+};
+document.getElementById("many").onclick = () => many.click();
 document.getElementById("setup").onclick = () => {
-  const r = prompt("Your GitHub repo, like  yourname/birddex", ls("bd_repo")); if (r === null) return;
-  const b = prompt("Branch name", ls("bd_branch") || "main"); if (b === null) return;
-  const t = prompt("Paste your GitHub token (Contents: read and write, for this repo only). Leave blank to keep the saved one.", ""); if (t === null) return;
-  try { localStorage.setItem("bd_repo", r.trim()); localStorage.setItem("bd_branch", b.trim() || "main"); if (t.trim()) localStorage.setItem("bd_token", t.trim()); } catch (e) {}
-  toast(cfg() ? "GITHUB SETUP SAVED. ADD PHOTO NOW PUBLISHES TO YOUR SITE." : "SETUP INCOMPLETE - NEED REPO AND TOKEN.");
+  const m = document.createElement("div"); m.className = "ghm";
+  m.innerHTML = '<div class="ghb"><h3>PUBLISH TO GITHUB</h3>REPO (yourname/reponame)<input id="ghr" autocomplete="off" spellcheck="false"><br>TOKEN <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">(make one here)</a><input id="ght" type="password" autocomplete="off" placeholder="github_pat_..."><div class="ghs"></div><button class="go">SAVE &amp; TEST</button><button class="x">CLOSE</button></div>';
+  document.body.appendChild(m); const $ = s => m.querySelector(s), st = (t, ok) => { $(".ghs").textContent = t; $(".ghs").className = "ghs" + (ok ? " ok" : ""); };
+  $("#ghr").value = ls("bd_repo") || guessRepo(); if (ls("bd_token")) $("#ght").placeholder = "(token saved - leave blank to keep)";
+  $(".x").onclick = () => m.remove();
+  $(".go").onclick = async () => {
+    const r = $("#ghr").value.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\/$/, ""), t = $("#ght").value.trim() || ls("bd_token");
+    if (!r || !t) return st("NEED THE REPO AND A TOKEN.");
+    st("TESTING...");
+    try {
+      const g = await fetch("https://api.github.com/repos/" + r, { headers: ghH(t) }); if (!g.ok) throw ghErr(g.status, await g.json().catch(() => ({}))); const info = await g.json();
+      localStorage.setItem("bd_repo", r); localStorage.setItem("bd_token", t); localStorage.setItem("bd_branch", info.default_branch);
+      st("CONNECTED TO " + info.full_name + " (" + info.default_branch + "). ADD PHOTO NOW PUBLISHES FOR EVERYONE.", true);
+    } catch (e) { st(e.message); }
+  };
 };
 document.getElementById("rm").onclick = () => {      // forget the saved photo, go back to the images folder
   if (!selected) return; const s = selected;
@@ -300,7 +345,7 @@ DATA.split("\n").forEach(line => {
   const wall = box.querySelector(".wall");
   wall.style.backgroundColor = th.bg; wall.style.backgroundImage = tile(SHAPES[th.s], mix(th.bg, th.m, .55)); wall.style.backgroundSize = "28px 28px";
   const grid = box.querySelector(".slots");
-  grid.style.gridTemplateColumns = "repeat(" + Math.min(birds.length, 6) + ", auto)";
+  grid.style.gridTemplateColumns = "repeat(" + Math.min(birds.length, 6) + ", auto)"; if (birds.length > 8) grid.dataset.big = 1;
   birds.forEach(b => {
     total++;
     const s = document.createElement("div"); s.className = "slot";
