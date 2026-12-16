@@ -313,15 +313,27 @@ document.getElementById("setup").onclick = () => {
   document.body.appendChild(m); const $ = s => m.querySelector(s), st = (t, ok) => { $(".ghs").textContent = t; $(".ghs").className = "ghs" + (ok ? " ok" : ""); };
   $("#ghr").value = ls("bd_repo") || guessRepo(); if (ls("bd_token")) $("#ght").placeholder = "(token saved - leave blank to keep)";
   $(".x").onclick = () => m.remove();
+  const normRepo = s => { s = s.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\.git$/i, ""); const m = s.match(/^([^./\s]+)\.github\.io\/([^/\s]+)/i); if (m) return m[1] + "/" + m[2]; return s.replace(/^github\.com\//i, "").split("/").slice(0, 2).join("/"); };
   $(".go").onclick = async () => {
-    const r = $("#ghr").value.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\/$/, ""), t = $("#ght").value.trim() || ls("bd_token");
-    if (!r || !t) return st("NEED THE REPO AND A TOKEN.");
-    st("TESTING...");
+    const r = normRepo($("#ghr").value), t = ($("#ght").value || ls("bd_token")).replace(/[\s"']/g, "");
+    $("#ghr").value = r;
+    if (!r || !t) return st("NEED THE REPO (yourname/reponame) AND A TOKEN.");
+    st("TESTING THE TOKEN...");
     try {
-      const g = await fetch("https://api.github.com/repos/" + r, { headers: ghH(t) }); if (!g.ok) throw ghErr(g.status, await g.json().catch(() => ({}))); const info = await g.json();
+      const u = await fetch("https://api.github.com/user", { headers: ghH(t) });
+      if (u.status === 401) return st("GITHUB REJECTED THE TOKEN (BAD CREDENTIALS). COPY THE WHOLE TOKEN AGAIN - IT STARTS WITH github_pat_ OR ghp_. IF IT IS OLD IT MAY HAVE EXPIRED, SO MAKE A NEW ONE.");
+      const who = u.ok ? (await u.json()).login : "?", scopes = u.headers.get("x-oauth-scopes");
+      const g = await fetch("https://api.github.com/repos/" + r, { headers: ghH(t) });
+      if (!g.ok) {
+        let names = []; try { const l = await fetch("https://api.github.com/user/repos?per_page=100&sort=updated", { headers: ghH(t) }); if (l.ok) names = (await l.json()).map(x => x.full_name); } catch (e) {}
+        if (names.length === 1) { $("#ghr").value = names[0]; return st("THE TOKEN WORKS, BUT I COULD NOT FIND " + r + ". THE ONLY REPO IT CAN SEE IS " + names[0] + " - I FILLED THAT IN. PRESS SAVE & TEST AGAIN."); }
+        return st("THE TOKEN WORKS (" + who + ") BUT CANNOT SEE THE REPO " + r + ". " + (names.length ? "REPOS IT CAN SEE: " + names.slice(0, 5).join(", ") + "." : "IT HAS NO REPO ACCESS: EDIT THE TOKEN ON GITHUB, CHOOSE 'ONLY SELECT REPOSITORIES' AND TICK YOUR REPO."));
+      }
+      const info = await g.json();
       localStorage.setItem("bd_repo", r); localStorage.setItem("bd_token", t); localStorage.setItem("bd_branch", info.default_branch);
-      st("CONNECTED TO " + info.full_name + " (" + info.default_branch + "). ADD PHOTO NOW PUBLISHES FOR EVERYONE.", true);
-    } catch (e) { st(e.message); }
+      const warn = scopes !== null && !/(^|,\s*)(repo|public_repo)(,|$)/.test(scopes) ? " BUT THIS CLASSIC TOKEN LACKS THE 'repo' TICK BOX, SO UPLOADS WILL FAIL." : "";
+      st("CONNECTED AS " + who + " TO " + info.full_name + " (" + info.default_branch + ")." + (warn || " ADD PHOTO NOW PUBLISHES FOR EVERYONE. (THE FIRST UPLOAD CONFIRMS THE 'CONTENTS: READ AND WRITE' PERMISSION.)"), !warn);
+    } catch (e) { st("COULD NOT REACH GITHUB: " + e.message + ". CHECK YOUR INTERNET AND AD-BLOCKERS."); }
   };
 };
 document.getElementById("rm").onclick = () => {      // forget the saved photo, go back to the images folder

@@ -258,3 +258,19 @@ button:active,.slot:active{transform:scale(.96)}
   #add,#rm,#many,#setup{grid-column:auto;font-size:6px!important;padding:8px 2px!important}
   #add{font-size:7px!important}
 }
+
+.gt{white-space:nowrap}.mt{display:none}
+/* ---- phone fixes ---- */
+@media (max-width:700px){
+  .gbox{padding:18px 12px}
+  .gt{font-size:min(40px,8.4vw);letter-spacing:1px}
+  header{gap:6px 8px}
+  .marquee{display:block;order:2;flex:1 1 0;min-width:0;font-size:6px;padding:7px 0;border-width:2px}
+  .pct{display:none}.mt{display:inline}
+  .counters{order:3;flex:1 1 100%;max-width:none;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:5px;text-align:center}
+  .counters span,#logout{padding:5px 4px;font-size:7px;text-align:center;white-space:nowrap}
+  #iucnc{order:4;border-top:2px solid rgba(255,255,255,.65);padding-top:8px;margin-top:2px}
+  .slots[data-big]{grid-template-columns:repeat(2,1fr)!important}
+  #iucn{width:68px}
+  .cap{font-size:5px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
+}
