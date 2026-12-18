@@ -274,3 +274,9 @@ button:active,.slot:active{transform:scale(.96)}
   #iucn{width:68px}
   .cap{font-size:5px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 }
+
+#addbird{display:none;background:var(--red)!important;color:#fff!important}
+.admin #addbird{display:block}
+#addbird:hover{background:var(--navy)!important}
+.ghb select{width:100%;font:inherit;font-size:9px;padding:10px;border:3px solid var(--navy);border-radius:10px;margin:4px 0 10px;color:var(--navy);background:#fff}
+.ghb [hidden]{display:none}

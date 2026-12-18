@@ -33,3 +33,6 @@ GitHub token, which exists only in your browser.
 4. Click a bird, ADD PHOTO. The photo is resized, saved into the repo's images folder as
    <bird-name>.jpg, and goes live for everyone in about a minute. Adding again replaces it.
 Never share the token. If it leaks, delete it on GitHub and make a new one.
+
+ADD A BIRD: in admin mode press + BIRD, type the name, pick the group. It goes at the end of that group, and the numbers of the birds after it shift down by one.
+New birds are saved in extra.js (on GitHub if GITHUB SETUP is done, otherwise only in your browser). Photo name for a new bird: images/<name-in-lowercase-with-dashes>.jpg

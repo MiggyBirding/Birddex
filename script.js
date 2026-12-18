@@ -346,9 +346,22 @@ document.getElementById("rm").onclick = () => {      // forget the saved photo, 
 };
 document.getElementById("add").onclick = () => picker.click();
 
-DATA.split("\n").forEach(line => {
+const localExtra = () => { try { return JSON.parse(localStorage.getItem("bd_extra") || "[]"); } catch (e) { return []; } };
+const EXTRA_REPO = typeof EXTRA !== "undefined" ? EXTRA : [], repoSlugs = new Set(EXTRA_REPO.map(x => slug(x.name)));
+const localKeep = localExtra().filter(x => !repoSlugs.has(slug(x.name)));        // browser-only additions not yet on the site
+try { if (localKeep.length !== localExtra().length) localStorage.setItem("bd_extra", JSON.stringify(localKeep)); } catch (e) {}
+const DATA2 = (() => {                                                           // the bird list + any birds you added, numbered by position
+  const gs = DATA.split("\n").map(l => { const [g, b] = l.split("|"); return { g, b: b.split(",") }; }), seen = new Set(gs.flatMap(x => x.b.map(n => slug(n))));
+  EXTRA_REPO.concat(localKeep).forEach(x => {
+    if (seen.has(slug(x.name))) return; seen.add(slug(x.name));
+    let t = gs.find(y => y.g === x.group); if (!t) gs.push(t = { g: x.group, b: [] });
+    t.b.push(x.name); if (x.status && x.status !== "LC" && typeof STATUS !== "undefined") STATUS[x.name] = x.status;
+  });
+  return gs.map(x => x.g + "|" + x.b.join(",")).join("\n");
+})();
+DATA2.split("\n").forEach(line => {
   const [gname, list] = line.split("|"), birds = list.split(",");
-  const th = THEMES[GROUP_THEME[gname]] || THEMES.meadow;
+  const th = THEMES[GROUP_THEME[gname]] || Object.values(THEMES)[[...gname].reduce((a, ch) => a + ch.charCodeAt(0), 0) % Object.keys(THEMES).length];
   const box = document.createElement("section"); box.className = "box";
   ["bg","light","dark","b1","b2"].forEach(k => box.style.setProperty("--" + k, th[k]));
   box.innerHTML = '<div class="top"><button class="arr l">&#9664;</button><div class="banner"><span></span><i></i></div><button class="arr r">&#9654;</button></div><div class="wall"><div class="slots"></div></div>';
@@ -677,3 +690,41 @@ function fly(B, pts, dur, easing) {
     all.forEach(x => x.classList.remove("flash")); void p.offsetWidth; p.classList.add("flash"); p.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 })();
+
+// ---- ADD A BIRD (admin): name + group; the number is worked out from its position and later birds shift down by one ----
+const b64s = s => btoa(unescape(encodeURIComponent(s)));
+document.getElementById("addbird").onclick = () => {
+  const groups = DATA2.split("\n").map(l => { const [g, b] = l.split("|"); return { g, n: b.split(",").length }; });
+  const m = document.createElement("div"); m.className = "ghm";
+  m.innerHTML = '<div class="ghb"><h3>ADD A BIRD</h3>NAME<input id="abn" autocomplete="off" spellcheck="false" placeholder="e.g. Chinese Pond-Heron">GROUP<select id="abg"></select><input id="abng" placeholder="NEW GROUP NAME" hidden>IUCN STATUS<select id="abs"></select><div class="ghs"></div><button class="go">ADD BIRD</button><button class="x">CLOSE</button></div>';
+  document.body.appendChild(m); const $ = s => m.querySelector(s), st = (t, ok) => { $(".ghs").textContent = t; $(".ghs").className = "ghs" + (ok ? " ok" : ""); };
+  const opt = (sel, v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; $(sel).appendChild(o); };
+  groups.forEach(x => opt("#abg", x.g, x.g)); opt("#abg", "__new", "+ NEW GROUP...");
+  Object.keys(IUCN).forEach(k => opt("#abs", k, k + " - " + IUCN[k].n)); $("#abs").value = "LC";
+  const preview = () => {
+    const nw = $("#abg").value === "__new"; $("#abng").hidden = !nw;
+    let n = 0, hit = false; groups.forEach(x => { if (!hit) n += x.n; if (x.g === $("#abg").value) hit = true; });
+    st("IT WILL BE No." + String(n + 1).padStart(3, "0") + (nw ? "" : ", AT THE END OF THAT GROUP") + ". THE BIRDS AFTER IT MOVE DOWN BY ONE.", true);
+  };
+  $("#abg").onchange = preview; preview(); $(".x").onclick = () => m.remove();
+  $(".go").onclick = async () => {
+    const name = $("#abn").value.trim().replace(/\s+/g, " "), group = $("#abg").value === "__new" ? $("#abng").value.trim() : $("#abg").value, status = $("#abs").value;
+    if (!name || !group) return st("NEED A NAME AND A GROUP.");
+    if (/[|,\n]/.test(name + group)) return st("PLEASE LEAVE OUT COMMAS AND | SYMBOLS.");
+    if (all.some(s => slug(s.dataset.name) === slug(name))) return st("THAT BIRD IS ALREADY IN THE LIST.");
+    const bird = { name, group, status }; let msg = "ADDED IN THIS BROWSER ONLY. PRESS GITHUB SETUP SO EVERYONE SEES IT.";
+    try { localStorage.setItem("bd_extra", JSON.stringify(localExtra().concat([bird]))); } catch (e) {}
+    const c = cfg();
+    if (c) {
+      st("SAVING TO GITHUB...");
+      try {
+        if (!c.b) { const g = await fetch("https://api.github.com/repos/" + c.r, { headers: ghH(c.t) }); if (!g.ok) throw ghErr(g.status, {}); c.b = (await g.json()).default_branch; }
+        let cur = EXTRA_REPO; try { const g = await fetch("https://api.github.com/repos/" + c.r + "/contents/extra.js?ref=" + encodeURIComponent(c.b) + "&t=" + Date.now(), { headers: ghH(c.t) }); if (g.ok) { const t = decodeURIComponent(escape(atob((await g.json()).content.replace(/\s/g, "")))), a = t.indexOf("["); cur = JSON.parse(t.slice(a, t.lastIndexOf("]") + 1)); } } catch (e) {}
+        if (!cur.some(x => slug(x.name) === slug(name))) cur = cur.concat([bird]);
+        await ghPut(c, "extra.js", b64s("const EXTRA = " + JSON.stringify(cur, null, 1) + ";\n"), "Add bird: " + name);
+        msg = "ADDED! LIVE FOR EVERYONE IN ABOUT A MINUTE.";
+      } catch (e) { msg = "SAVED IN THIS BROWSER ONLY (" + e.message + ")."; }
+    }
+    st(msg, true); toast(msg); setTimeout(() => location.reload(), 1600);
+  };
+};
