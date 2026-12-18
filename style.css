@@ -275,7 +275,7 @@ button:active,.slot:active{transform:scale(.96)}
   .cap{font-size:5px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 }
 
-#addbird{display:none;background:var(--red)!important;color:#fff!important}
+#addbird{display:none;background:var(--blue)!important;color:#fff!important;box-shadow:0 0 0 2px #fff inset}
 .admin #addbird{display:block}
 #addbird:hover{background:var(--navy)!important}
 .ghb select{width:100%;font:inherit;font-size:9px;padding:10px;border:3px solid var(--navy);border-radius:10px;margin:4px 0 10px;color:var(--navy);background:#fff}
