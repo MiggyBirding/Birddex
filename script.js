@@ -99,7 +99,7 @@ function birdURI(frame, sp, pal) {
   return 'url("data:image/svg+xml,' + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 " + Wd + " " + H + "' shape-rendering='crispEdges'>" + r + "</svg>") + '")';
 }
 // ---- visitor / admin gate. Admin needs the password; the check is stored as a hash, not the password itself. ----
-const PW_SHA = "7d8e62f60f76decb5ebd5dbb13e8523051299f9e743c8f1a5704cbb0f55a8e2d", PW_DJB = 4202064769;
+const PW_SHA = "9f618dd8de14b618363741a20570ed400f9f25c30fe7f85db2cd3cd31c0894fc", PW_DJB = 12498576;
 const passOK = async v => {
   v = v.trim();
   try { if (window.crypto && crypto.subtle) { const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)); return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, "0")).join("") === PW_SHA; } } catch (e) {}

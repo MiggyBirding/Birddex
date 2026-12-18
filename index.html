@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#e8102f">
 <link rel="icon" href="favicon.png" type="image/png">
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261219">
 </head>
 <body>
 <header>
@@ -16,7 +16,7 @@
   <div id="iucnc" title="Birds per IUCN status"></div>
   <div class="counters"><span id="count"></span><span id="photos"></span><button id="logout">ADMIN &middot; LOG OUT</button></div>
 </header>
-<div id="bar"><div id="sw"><input id="q" type="search" placeholder="SEARCH BIRDS..." autocomplete="off" spellcheck="false"><div id="res"></div></div><nav id="nav"><button id="tipsbtn" title="Photography and bird watching tips">&#9733; TIPS</button><button id="addbird">+ ADD BIRD</button></nav></div>
+<div id="bar"><div id="sw"><input id="q" type="search" placeholder="SEARCH BIRDS..." autocomplete="off" spellcheck="false"><div id="res"></div></div><nav id="nav"><button id="tipsbtn" title="Photography and bird watching tips">&#9733; TIPS</button><button id="addbird" onclick="alert('Your script.js is the OLD one. Upload the new script.js to GitHub, wait a minute, then press Ctrl+Shift+R.')">+ ADD BIRD</button></nav></div>
 <main id="gallery"></main>
 <div id="info">
   <div id="panel">
@@ -27,9 +27,9 @@
   </div>
 </div>
 <div id="toast"></div>
-<script src="data.js"></script>
-<script src="tips.js"></script>
-<script src="extra.js"></script>
-<script src="script.js"></script>
+<script src="data.js?v=20261219"></script>
+<script src="tips.js?v=20261219"></script>
+<script>document.write('<script src="extra.js?t='+Math.floor(Date.now()/60000)+'"><\/script>')</script>
+<script src="script.js?v=20261219"></script>
 </body>
 </html>
