@@ -13,5 +13,10 @@ const EXTRA = [
   "name": "Golden-headed Cisticola",
   "group": "Cisticolas & Allies",
   "status": "LC"
+ },
+ {
+  "name": "Spotted Dove",
+  "group": "Pigeons & Doves",
+  "status": "LC"
  }
 ];
