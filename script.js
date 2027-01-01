@@ -106,7 +106,7 @@ const passOK = async v => {
   let h = 5381; for (const ch of v) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0; return h === PW_DJB;
 };
 const getRole = () => { try { return sessionStorage.getItem("bd_role") || ""; } catch (e) { return ""; } };
-const setRole = r => { try { sessionStorage.setItem("bd_role", r); } catch (e) {} document.body.classList.toggle("admin", r === "admin"); };
+const setRole = r => { try { sessionStorage.setItem("bd_role", r); } catch (e) {} document.body.classList.toggle("admin", r === "admin"); if (r === "admin") setTimeout(syncAll, 800); };
 if (getRole() === "admin") document.body.classList.add("admin");
 function openGate() {
   const g = document.createElement("div"); g.id = "gate";
@@ -260,7 +260,12 @@ function select(slot) {
   if (selected) selected.classList.remove("sel");
   selected = slot; slot.classList.add("sel"); showInfo();
 }
-function setImage(slot, src) {
+function setImage(slot, src) {                   // remembers the original; shows the saved crop (if any)
+  slot.dataset.orig = src; const r = CROPS[slug(slot.dataset.name)];
+  if (!r) { showImage(slot, src); return Promise.resolve(); }
+  return cropToUrl(src, r).then(u => showImage(slot, u)).catch(() => showImage(slot, src));
+}
+function showImage(slot, src) {
   const first = !slot.dataset.src; slot.dataset.src = src;
   const old = slot.querySelector("img, .ph"); if (old) old.remove();
   const im = new Image(); im.src = src; im.alt = ""; slot.prepend(im);
@@ -283,9 +288,33 @@ const dbDo = (mode, fn) => db().then(d => new Promise((res, rej) => { const t = 
 const savePhoto = (n, blob) => dbDo("readwrite", s => s.put(blob, slug(n))).catch(() => {});
 const getPhoto = n => dbDo("readonly", s => s.get(slug(n))).catch(() => null);
 const delPhoto = n => dbDo("readwrite", s => s.delete(slug(n))).catch(() => {});
+const CROPS = {};
+const localCrops = () => { try { return JSON.parse(localStorage.getItem("bd_crops") || "{}"); } catch (e) { return {}; } };
+const cropsP = fetch("crops.json?t=" + Math.floor(Date.now() / 20000), { cache: "no-store" }).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(c => Object.assign(CROPS, c, localCrops()));
+function cropToUrl(src, r) {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => { const W = im.naturalWidth, H = im.naturalHeight, c = document.createElement("canvas"); c.width = Math.max(1, Math.round(r.w * W)); c.height = Math.max(1, Math.round(r.h * H)); c.getContext("2d").drawImage(im, r.x * W, r.y * H, r.w * W, r.h * H, 0, 0, c.width, c.height); try { res(c.toDataURL("image/jpeg", .92)); } catch (e) { rej(e); } }; im.onerror = rej; im.src = src; });
+}
+async function ensureBranch(c) {
+  if (!c.b) { const g = await fetch("https://api.github.com/repos/" + c.r, { headers: ghH(c.t) }); if (!g.ok) throw ghErr(g.status, {}); c.b = (await g.json()).default_branch; try { localStorage.setItem("bd_branch", c.b); } catch (e) {} }
+  return c;
+}
+async function saveCrop(sl, rect) {                  // rect = {x,y,w,h} as fractions of the photo, or null to remove. Returns "SITE", "LOCAL" or "ERR:..."
+  if (!rect && !CROPS[sl]) return;
+  if (rect) CROPS[sl] = rect; else delete CROPS[sl];
+  const keepLocal = () => { try { const l = localCrops(); if (rect) l[sl] = rect; else delete l[sl]; localStorage.setItem("bd_crops", JSON.stringify(l)); } catch (e) {} };
+  keepLocal(); const c = cfg(); if (!c) return "LOCAL";
+  try {
+    await ensureBranch(c); let m = {};
+    try { const g = await fetch("https://api.github.com/repos/" + c.r + "/contents/crops.json?ref=" + encodeURIComponent(c.b) + "&t=" + Date.now(), { headers: ghH(c.t) }); if (g.ok) m = JSON.parse(atob((await g.json()).content.replace(/\s/g, ""))); } catch (e) {}
+    if (rect) m[sl] = rect; else delete m[sl];
+    await ghPut(c, "crops.json", b64s(JSON.stringify(m)), "Crop: " + sl);
+    try { const l = localCrops(); delete l[sl]; localStorage.setItem("bd_crops", JSON.stringify(l)); } catch (e) {}
+    return "SITE";
+  } catch (e) { return "ERR:" + e.message; }
+}
 const manP = fetch("images/manifest.json?t=" + Math.floor(Date.now() / 20000), { cache: "no-store" }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
 function loadSlot(slot, name) {
-  Promise.all([getPhoto(name), manP]).then(([b, m]) => {
+  Promise.all([getPhoto(name), manP, cropsP]).then(([b, m]) => {
     if (b) return setImage(slot, URL.createObjectURL(b));
     const v = m[slug(name)]; if (!v) return autoLoad(slot, name);
     const src = "images/" + slug(name) + ".jpg?v=" + v, im = new Image(); im.onload = () => setImage(slot, src); im.onerror = () => autoLoad(slot, name); im.src = src;
@@ -294,14 +323,14 @@ function loadSlot(slot, name) {
 picker.onchange = () => {
   const f = picker.files[0]; picker.value = "";
   if (!f || !selected) return;
-  const s = selected; setImage(s, URL.createObjectURL(f));
+  const s = selected; saveCrop(slug(s.dataset.name), null); setImage(s, URL.createObjectURL(f));
   if (!cfg()) { savePhoto(s.dataset.name, f); toast("SAVED IN THIS BROWSER ONLY. PRESS GITHUB SETUP SO EVERYONE CAN SEE IT."); return; }
   publishList([[s, f]]);
 };
 const many = document.createElement("input"); many.type = "file"; many.accept = "image/*"; many.multiple = true;
 many.onchange = () => {                                            // pick many photos named like the birds, e.g. asian-emerald-dove.jpg
   const files = [...many.files]; many.value = ""; const list = [], skip = [];
-  files.forEach(f => { const s = all.find(x => slug(x.dataset.name) === slug(f.name.replace(/\.[^.]+$/, ""))); if (s) { list.push([s, f]); setImage(s, URL.createObjectURL(f)); } else skip.push(f.name); });
+  files.forEach(f => { const s = all.find(x => slug(x.dataset.name) === slug(f.name.replace(/\.[^.]+$/, ""))); if (s) { list.push([s, f]); saveCrop(slug(s.dataset.name), null); setImage(s, URL.createObjectURL(f)); } else skip.push(f.name); });
   if (!list.length) return toast("NO FILE NAME MATCHES A BIRD. NAME THEM LIKE asian-emerald-dove.jpg");
   if (!cfg()) { list.forEach(([s, f]) => savePhoto(s.dataset.name, f)); return toast("SAVED IN THIS BROWSER ONLY. PRESS GITHUB SETUP FIRST."); }
   if (skip.length) toast("SKIPPED (NO MATCH): " + skip.slice(0, 4).join(", ")); publishList(list);
@@ -330,7 +359,7 @@ document.getElementById("setup").onclick = () => {
         return st("THE TOKEN WORKS (" + who + ") BUT CANNOT SEE THE REPO " + r + ". " + (names.length ? "REPOS IT CAN SEE: " + names.slice(0, 5).join(", ") + "." : "IT HAS NO REPO ACCESS: EDIT THE TOKEN ON GITHUB, CHOOSE 'ONLY SELECT REPOSITORIES' AND TICK YOUR REPO."));
       }
       const info = await g.json();
-      localStorage.setItem("bd_repo", r); localStorage.setItem("bd_token", t); localStorage.setItem("bd_branch", info.default_branch);
+      localStorage.setItem("bd_repo", r); localStorage.setItem("bd_token", t); localStorage.setItem("bd_branch", info.default_branch); setTimeout(syncAll, 300);
       const warn = scopes !== null && !/(^|,\s*)(repo|public_repo)(,|$)/.test(scopes) ? " BUT THIS CLASSIC TOKEN LACKS THE 'repo' TICK BOX, SO UPLOADS WILL FAIL." : "";
       st("CONNECTED AS " + who + " TO " + info.full_name + " (" + info.default_branch + ")." + (warn || " ADD PHOTO NOW PUBLISHES FOR EVERYONE. (THE FIRST UPLOAD CONFIRMS THE 'CONTENTS: READ AND WRITE' PERMISSION.)"), !warn);
     } catch (e) { st("COULD NOT REACH GITHUB: " + e.message + ". CHECK YOUR INTERNET AND AD-BLOCKERS."); }
@@ -712,19 +741,48 @@ document.getElementById("addbird").onclick = () => {
     if (!name || !group) return st("NEED A NAME AND A GROUP.");
     if (/[|,\n]/.test(name + group)) return st("PLEASE LEAVE OUT COMMAS AND | SYMBOLS.");
     if (all.some(s => slug(s.dataset.name) === slug(name))) return st("THAT BIRD IS ALREADY IN THE LIST.");
-    const bird = { name, group, status }; let msg = "ADDED IN THIS BROWSER ONLY. PRESS GITHUB SETUP SO EVERYONE SEES IT.";
+    const bird = { name, group, status }, c = cfg(); let msg = "ADDED IN THIS BROWSER ONLY. PRESS GITHUB SETUP SO EVERYONE SEES IT.";
+    if (!c && !m._warned) { m._warned = true; return st("GITHUB IS NOT SET UP, SO ONLY THIS BROWSER WOULD SEE THIS BIRD. CLOSE THIS, PRESS GITHUB SETUP, THEN ADD IT. (OR PRESS ADD BIRD AGAIN TO KEEP IT HERE ONLY.)"); }
     try { localStorage.setItem("bd_extra", JSON.stringify(localExtra().concat([bird]))); } catch (e) {}
-    const c = cfg();
     if (c) {
       st("SAVING TO GITHUB...");
-      try {
-        if (!c.b) { const g = await fetch("https://api.github.com/repos/" + c.r, { headers: ghH(c.t) }); if (!g.ok) throw ghErr(g.status, {}); c.b = (await g.json()).default_branch; }
-        let cur = EXTRA_REPO; try { const g = await fetch("https://api.github.com/repos/" + c.r + "/contents/extra.js?ref=" + encodeURIComponent(c.b) + "&t=" + Date.now(), { headers: ghH(c.t) }); if (g.ok) { const t = decodeURIComponent(escape(atob((await g.json()).content.replace(/\s/g, "")))), a = t.indexOf("["); cur = JSON.parse(t.slice(a, t.lastIndexOf("]") + 1)); } } catch (e) {}
-        if (!cur.some(x => slug(x.name) === slug(name))) cur = cur.concat([bird]);
-        await ghPut(c, "extra.js", b64s("const EXTRA = " + JSON.stringify(cur, null, 1) + ";\n"), "Add bird: " + name);
-        msg = "ADDED! LIVE FOR EVERYONE IN ABOUT A MINUTE.";
-      } catch (e) { msg = "SAVED IN THIS BROWSER ONLY (" + e.message + ")."; }
+      try { await pushExtras(c, [bird]); msg = "ADDED! SAVED TO GITHUB. I WILL CHECK THAT IT IS LIVE FOR EVERYONE."; try { sessionStorage.setItem("bd_verify", JSON.stringify({ name })); } catch (e) {} }
+      catch (e) { msg = "SAVED IN THIS BROWSER ONLY (" + e.message + ")."; }
     }
     st(msg, true); toast(msg); setTimeout(() => location.reload(), 1600);
   };
 };
+
+// ---- make sure changes reach everyone ----
+async function pushExtras(c, birds) {                       // add birds to extra.js in the repo (merging with what is already there)
+  if (!c.b) { const g = await fetch("https://api.github.com/repos/" + c.r, { headers: ghH(c.t) }); if (!g.ok) throw ghErr(g.status, {}); c.b = (await g.json()).default_branch; try { localStorage.setItem("bd_branch", c.b); } catch (e) {} }
+  let cur = EXTRA_REPO;
+  try { const g = await fetch("https://api.github.com/repos/" + c.r + "/contents/extra.js?ref=" + encodeURIComponent(c.b) + "&t=" + Date.now(), { headers: ghH(c.t) }); if (g.ok) { const t = decodeURIComponent(escape(atob((await g.json()).content.replace(/\s/g, "")))); cur = JSON.parse(t.slice(t.indexOf("["), t.lastIndexOf("]") + 1)); } } catch (e) {}
+  birds.forEach(bd => { if (!cur.some(x => slug(x.name) === slug(bd.name))) cur = cur.concat([bd]); });
+  await ghPut(c, "extra.js", b64s("const EXTRA = " + JSON.stringify(cur, null, 1) + ";\n"), "Add bird: " + birds.map(x => x.name).join(", "));
+}
+async function verifyLive() {                               // after adding a bird: wait until the live site really has it
+  let v = null; try { v = JSON.parse(sessionStorage.getItem("bd_verify") || "null"); } catch (e) {}
+  if (!v || location.protocol === "file:") return;
+  for (let i = 0; i < 40; i++) {
+    try { const t = await (await fetch("extra.js?t=" + Date.now(), { cache: "no-store" })).text(); if (t.includes(JSON.stringify(v.name).slice(1, -1))) { sessionStorage.removeItem("bd_verify"); return toast("CONFIRMED: " + v.name + " IS LIVE FOR EVERYONE."); } } catch (e) {}
+    if (i === 0) toast("CHECKING THAT " + v.name + " IS LIVE FOR EVERYONE...");
+    await sleep(6000);
+  }
+  toast("NOT LIVE YET. GITHUB CAN BE SLOW - REFRESH IN A FEW MINUTES.");
+}
+let syncing = false;
+async function syncAll() {                                  // admin + GitHub set up: publish any birds/photos that only exist in this browser
+  if (!document.body.classList.contains("admin")) return;
+  verifyLive();
+  const c = cfg(); if (!c || syncing) return; syncing = true;
+  try {
+    const pend = localExtra().filter(x => !repoSlugs.has(slug(x.name)));
+    if (pend.length) { await pushExtras(c, pend); toast("PUBLISHED " + pend.length + " BIRD(S) FOR EVERYONE."); }
+    const keys = await dbDo("readonly", s => s.getAllKeys()).catch(() => []), list = [];
+    for (const k of keys || []) { const s = all.find(x => slug(x.dataset.name) === k), b = await getPhoto(k); if (s && b) list.push([s, b]); }
+    if (list.length) publishList(list);
+  } catch (e) {}
+  syncing = false;
+}
+setTimeout(syncAll, 1500);

@@ -36,3 +36,6 @@ Never share the token. If it leaks, delete it on GitHub and make a new one.
 
 ADD A BIRD: in admin mode press + BIRD, type the name, pick the group. It goes at the end of that group, and the numbers of the birds after it shift down by one.
 New birds are saved in extra.js (on GitHub if GITHUB SETUP is done, otherwise only in your browser). Photo name for a new bird: images/<name-in-lowercase-with-dashes>.jpg
+
+WISHLIST (admin only): press WISHLIST in admin mode, then enter the wishlist password. It keeps your money and your list, encrypted in wishlist.enc.
+PHOTO VIEWER: zoom with scroll, pinch or the side slider; download icon; admin crop icon (saved for everyone in crops.json).
