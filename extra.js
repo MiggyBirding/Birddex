@@ -18,5 +18,10 @@ const EXTRA = [
   "name": "Coleto",
   "group": "Starlings & Mynas",
   "status": "LC"
+ },
+ {
+  "name": "Philippine Magpie-Robin",
+  "group": "Old-World Flycatchers",
+  "status": "LC"
  }
 ];
