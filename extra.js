@@ -23,5 +23,10 @@ const EXTRA = [
   "name": "Philippine Magpie-Robin",
   "group": "Old-World Flycatchers",
   "status": "LC"
+ },
+ {
+  "name": "Gray-tailed Tattler",
+  "group": "Shorebirds",
+  "status": "NT"
  }
 ];
