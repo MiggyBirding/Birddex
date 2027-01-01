@@ -28,5 +28,10 @@ const EXTRA = [
   "name": "Gray-tailed Tattler",
   "group": "Shorebirds",
   "status": "NT"
+ },
+ {
+  "name": "Buff-banded Rail",
+  "group": "Rails & Allies",
+  "status": "LC"
  }
 ];
